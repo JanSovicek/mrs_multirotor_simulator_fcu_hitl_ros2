@@ -77,26 +77,37 @@ void SerialApi::calculateDelay(umsg_state_HeartbeatResponse_t heartbeat, const r
 {
     auto [start_time_sim, start_time_steady, sequential] = mrs_lib::get_mutexed(mutex_sync_time, sync_time_simulation_ROS_send, sync_time_steady_clock_ROS_send, sequence_number);
 
-    // 1. Check sequence number validity
+    // Check sequence number validity
     if (heartbeat.seq_num != sequential - 1) {
         RCLCPP_ERROR(node_->get_logger(), "[SYNC] Mismatch! Got: %u, Expected: %u", heartbeat.seq_num, sequential - 1);
         return;
     }
 
-    // 1. Get current snapshots of both clocks
+    // Get current snapshots of both clocks
     rclcpp::Time now_sim = node_->now();           // Current Simulation Time
     rclcpp::Time now_steady = rclcpp::Clock(RCL_STEADY_TIME).now(); // Current Wall/Kernel Time
 
-    // 2. Calculate how long ago the packet arrived (Processing Latency)
+    // Calculate how long ago the packet arrived (Processing Latency)
     //    (e.g., Packet arrived 50us ago at the kernel)
     rclcpp::Duration age_of_packet = now_steady - arrival_time_steady;
 
-    // 3. Project Simulation Time backwards to the arrival moment
+    // Project Simulation Time backwards to the arrival moment
     //    "What was the Sim Time when the packet actually hit the UART?"
     rclcpp::Time arrival_time_sim = now_sim - age_of_packet;
 
-    // 4. Calculate Raw RTT for THIS packet
+    // Calculate Raw RTT for THIS packet
     double current_rtt_ms = static_cast<double>((arrival_time_steady - start_time_steady).nanoseconds()) / 1e6;
+
+    // Hard RTT limit: the offset error is up to RTT/2, so a slow heartbeat is never used - neither for the offset
+    // initialization after a (re)connect, where the RTT window is still empty and nothing else would reject it, nor for
+    // updates. Typical case: requests sent while the rebooting FCU is not yet parsing USB are answered together seconds
+    // later (seen: RTT 963 ms -> offset ~480 ms off -> FCU rejected ~1 s of sensor data as future-stamped). Not entered into
+    // the RTT window, isSynced() stays false until the first fast heartbeat
+    if (!(current_rtt_ms > 0.0) || current_rtt_ms > SYNC_MAX_RTT_MS) {
+        RCLCPP_WARN(node_->get_logger(), "[SYNC] Seq: %u, Ignored slow heartbeat (RTT: %.2f ms > hard limit %.1f ms)",
+                    heartbeat.seq_num, current_rtt_ms, SYNC_MAX_RTT_MS);
+        return;
+    }
 
     // 5. Gatekeeper: Is this a "Lucky Packet"?
     // We only trust the time calculation if the RTT is close to the physical minimum.

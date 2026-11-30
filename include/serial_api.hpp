@@ -61,6 +61,9 @@ private:
     /*A lucky heartbeat whose offset differs from the filtered one by more than this is a clock restart (FCU reboot) - the
       offset is taken directly instead of being averaged in over tens of seconds*/
     static constexpr int64_t OFFSET_JUMP_REINIT_NS = 100000000; /*100 ms*/
+    /*Hard RTT limit for any heartbeat used by the time sync (offset error <= RTT/2 = 5 ms, FCU accepts +100 ms). Normal USB
+      RTT is 0.15-1.3 ms*/
+    static constexpr double SYNC_MAX_RTT_MS = 10.0;
 
     void handleDisconnect();
     bool tryReconnect();
