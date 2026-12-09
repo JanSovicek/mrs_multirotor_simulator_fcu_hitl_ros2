@@ -106,9 +106,6 @@ namespace mrs_uav_fcu_api
 
         rclcpp::CallbackGroup::SharedPtr cbgrp_subs_;
 
-        // Acceleration filter
-        filters::acceleration_filter acc_filt;
-        bool acc_filt_initialized = false;
 
         // GPS latency emulation - real GPS data arrives ~100 ms after the measurement epoch, the FCU GPS driver stamps it with
         // the measurement time (reception time of the first byte minus the receiver latency)
@@ -301,10 +298,9 @@ namespace mrs_uav_fcu_api
         msgImu.timestamp = ser_->RosToFcu(sim_time);
         msgImu.temperature = 25.0f;
 
-        //Filter IMU with lowpass 2nd order Butterworth
-      if(true == acc_filt_initialized)
-      {
-        acc_filt.step(msgImu.accel);
+        /*The accelerometer is sent clamped at 16 g but unfiltered, like the raw sensor in flight. The FCU checks it for
+          clipping and applies the 20 Hz low pass itself (hitl_imu_filter_processor) - after a low pass here a clipped
+          sample could no longer be recognised on the FCU*/
 
         /*Serialize message*/
         uint32_t payload_len = umsg_sensors_Imu_serialize(&msgImu, out.s.payload);
@@ -315,12 +311,6 @@ namespace mrs_uav_fcu_api
 
         /*Send message*/
         ser_->sendPacket(out);
-      }
-      else 
-      {
-        acc_filt.init(msgImu.accel[0], msgImu.accel[1], msgImu.accel[2]);
-        acc_filt_initialized = true;
-      }
 
     } /*//}*/ /*//}*/
 
