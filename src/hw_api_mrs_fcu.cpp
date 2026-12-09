@@ -51,6 +51,7 @@
 #include "mrs_multirotor_simulator/msg/altitude_reference.hpp"
 #include "mrs_multirotor_simulator/msg/control_response.hpp"
 #include "mrs_multirotor_simulator/msg/motor_thrust_param.hpp"
+#include "mrs_multirotor_simulator/msg/ground_detect.hpp"
 #include "mrs_multirotor_simulator/msg/position.hpp"
 #include "mrs_multirotor_simulator/msg/position_reference.hpp"
 #include "mrs_multirotor_simulator/msg/rate_cmd.hpp"
@@ -693,6 +694,7 @@ namespace mrs_uav_fcu_api
         std::shared_ptr<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::RateCommand>>           ph_attitude_rate_cmd_;
         std::shared_ptr<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::Position>>              ph_position_estimate_;
         std::shared_ptr<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::MotorThrustParam>>      ph_thrust_param_estimate_;
+        std::shared_ptr<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::GroundDetect>>          ph_ground_detect_;
         std::shared_ptr<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::CpuLoad>>               ph_cpu_load_;
         std::shared_ptr<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::PositionReference>>     ph_position_reference_;
         std::shared_ptr<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::AltitudeReference>>     ph_altitude_reference_;
@@ -730,6 +732,7 @@ namespace mrs_uav_fcu_api
         void publishAttitude(const umsg_estimation_Attitude_t &msg);
         void publishRawPositionMsg(const umsg_estimation_Position_t &msg);
         void publishMotorThrustParam( const umsg_estimation_MotorThrustParam_t &msg);
+        void publishGroundDetect(const umsg_estimation_GroundDetect_t &msg);
         void publishCpuLoad(const umsg_debug_CpuLoad_t &msg);
         void publishOdometryLocal(const umsg_estimation_Position_t &msg);
         void publishNavsatFix(umsg_sensors_Gps_t &msg);
@@ -877,6 +880,7 @@ namespace mrs_uav_fcu_api
         ph_attitude_rate_cmd_       = std::make_shared<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::RateCommand>>(node_, "~/FCU/Attitude_rate_command");
         ph_position_estimate_       = std::make_shared<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::Position>>(node_, "~/FCU/world_position_estimate");
         ph_thrust_param_estimate_   = std::make_shared<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::MotorThrustParam>>(node_, "~/FCU/Thrust_param_estimate");
+        ph_ground_detect_           = std::make_shared<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::GroundDetect>>(node_, "~/FCU/Ground_detect");
         ph_cpu_load_                = std::make_shared<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::CpuLoad>>(node_, "~/FCU/cpu_load");
         ph_position_reference_      = std::make_shared<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::PositionReference>>(node_, "~/FCU/target_reference_position");
         ph_altitude_reference_      = std::make_shared<mrs_lib::PublisherHandler<mrs_multirotor_simulator::msg::AltitudeReference>>(node_, "~/FCU/target_reference_altitude");            
@@ -1255,6 +1259,29 @@ namespace mrs_uav_fcu_api
             ph_thrust_param_estimate_->publish(thrust_param_out);
         }
     }
+
+    /* publishGroundDetect() //{ */
+
+    void MrsUavFcuApi::publishGroundDetect(const umsg_estimation_GroundDetect_t &msg)
+    {
+        if (!is_initialized_)
+        {
+            return;
+        }
+
+        RCLCPP_INFO_ONCE(node_->get_logger(), "[MrsUavFcuApi]: getting Ground detect internals");
+
+        /*Declare message*/
+        mrs_multirotor_simulator::msg::GroundDetect ground_detect_out;
+
+        /*Set data*/
+        umsg_to_ros_GroundDetect(&msg, ground_detect_out);
+
+        /*Publish*/
+        ph_ground_detect_->publish(ground_detect_out);
+    }
+
+    //}
 
     void MrsUavFcuApi::publishCpuLoad(const umsg_debug_CpuLoad_t &msg)
     {
@@ -2235,6 +2262,21 @@ namespace mrs_uav_fcu_api
                 {
                     //Drop the message
                     RCLCPP_ERROR(node_->get_logger(),"[MrsUavFcuApi]: Motor thrust param message deserialization failed");
+                }
+            }
+            break;
+            case ESTIMATION_GROUND_DETECT:
+            {
+                umsg_estimation_GroundDetect_t msgGroundDetect;
+                bool bSuccess = umsg_estimation_GroundDetect_deserialize(&msgGroundDetect, msg.s.payload, msg.s.len - UMSG_HEADER_SIZE - UMSG_CRC_SIZE);
+                if(true == bSuccess)
+                {
+                    publishGroundDetect(msgGroundDetect);
+                }
+                else 
+                {
+                    //Drop the message
+                    RCLCPP_ERROR(node_->get_logger(),"[MrsUavFcuApi]: Ground detect message deserialization failed");
                 }
             }
             break;
