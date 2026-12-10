@@ -18,6 +18,8 @@ public:
 
 private:
   MultirotorModel::ModelParams model_params_;
+
+  double forceToThrottle(const double thrust_force) const;
 };
 
 // --------------------------------------------------------------
@@ -35,6 +37,25 @@ AccelerationController::AccelerationController() {
 
 AccelerationController::AccelerationController(const MultirotorModel::ModelParams& model_params) {
   model_params_ = model_params;
+}
+
+//}
+
+/* forceToThrottle() //{ */
+
+// Collective thrust force [N] -> throttle through the motor thrust curve (inverse of MultirotorModel::setInput)
+double AccelerationController::forceToThrottle(const double thrust_force) const {
+
+  // Fraction of the rpm range = sqrt of the relative thrust
+  const double s = (std::sqrt(std::max(thrust_force, 0.0) / (model_params_.kf * model_params_.n_motors)) - model_params_.min_rpm) /
+                   (model_params_.max_rpm - model_params_.min_rpm);
+
+  // Below the minimum rpm keep the original (negative) value, the model input clamps it to 0
+  if (s <= 0.0) {
+    return s;
+  }
+
+  return MultirotorModel::thrustToThrottle(s * s, model_params_.thrust_model_factor);
 }
 
 //}
@@ -90,8 +111,7 @@ reference::Attitude AccelerationController::getControlSignal(const MultirotorMod
 
   double thrust_force = fd.dot(state.R.col(2));
 
-  output.throttle =
-      (sqrt(thrust_force / (model_params_.kf * model_params_.n_motors)) - model_params_.min_rpm) / (model_params_.max_rpm - model_params_.min_rpm);
+  output.throttle = forceToThrottle(thrust_force);
 
   return output;
 }
@@ -115,8 +135,7 @@ reference::TiltHdgRate AccelerationController::getControlSignal(const Multirotor
 
   double thrust_force = fd.dot(state.R.col(2));
 
-  output.throttle =
-      (sqrt(thrust_force / (model_params_.kf * model_params_.n_motors)) - model_params_.min_rpm) / (model_params_.max_rpm - model_params_.min_rpm);
+  output.throttle = forceToThrottle(thrust_force);
 
   return output;
 }

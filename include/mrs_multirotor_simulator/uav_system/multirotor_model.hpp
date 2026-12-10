@@ -9,6 +9,8 @@
 
 #define N_INTERNAL_STATES 18
 
+#include <algorithm>
+#include <cmath>
 #include <boost/array.hpp>
 #include "ode/boost/numeric/odeint.hpp"
 #include "controllers/references.hpp"
@@ -41,6 +43,7 @@ namespace mrs_multirotor_simulator
                 motor_time_constant = 0.03;
                 max_rpm = 7800;
                 min_rpm = 1170;
+                thrust_model_factor = 1.0;
                 air_resistance_coeff = 0.30;
 
                 J = Eigen::Matrix3d::Zero();
@@ -78,6 +81,9 @@ namespace mrs_multirotor_simulator
             double motor_time_constant;
             double max_rpm;
             double min_rpm;
+            // Motor thrust curve (same model as the FCU PARAM_THR_MDL_FAC / PX4 THR_MDL_FAC):
+            // relative thrust T = (1-f)*u + f*u^2 of the throttle u in [0,1], 1 = quadratic (thrust ~ rpm^2, rpm ~ u), 0 = linear
+            double thrust_model_factor;
             double air_resistance_coeff;
 
             Eigen::Matrix3d J;
@@ -100,6 +106,11 @@ namespace mrs_multirotor_simulator
         };
 
         MultirotorModel();
+
+        // Relative thrust T in [0,1] of the throttle u in [0,1] (thrust model factor f, clamped to [0,1])
+        static double throttleToThrust(const double u, const double f);
+        // Inverse of throttleToThrust: throttle u of the relative thrust T in [0,1]
+        static double thrustToThrottle(const double T, const double f);
 
         MultirotorModel(const ModelParams &params, const Eigen::Vector3d &spawn_pos, const double spawn_heading);
 
@@ -402,6 +413,30 @@ namespace mrs_multirotor_simulator
 
     //}
 
+    /* throttleToThrust() //{ */
+
+    double MultirotorModel::throttleToThrust(const double u, const double f)
+    {
+        const double fc = std::clamp(f, 0.0, 1.0);
+        return ((1.0 - fc) * u) + (fc * u * u);
+    }
+
+    //}
+
+    /* thrustToThrottle() //{ */
+
+    double MultirotorModel::thrustToThrottle(const double T, const double f)
+    {
+        const double fc = std::clamp(f, 0.0, 1.0);
+        const double Tc = std::max(T, 0.0);
+        const double b  = 1.0 - fc;
+        // Root of f*u^2 + (1-f)*u - T = 0 in the numerically stable form (no division by f, valid for f = 0)
+        const double den = b + std::sqrt((b * b) + (4.0 * fc * Tc));
+        return (den > 0.0) ? ((2.0 * Tc) / den) : 0.0;
+    }
+
+    //}
+
     /* getParams() //{ */
 
     MultirotorModel::ModelParams MultirotorModel::getParams(void)
@@ -436,7 +471,9 @@ namespace mrs_multirotor_simulator
                 val = 1.0;
             }
 
-            input_(i) = params_.min_rpm + (params_.max_rpm - params_.min_rpm) * val;
+            // Thrust ~ rpm^2: rpm proportional to sqrt of the relative thrust gives the thrust curve T(u) of the motor model
+            // (f = 1 is the original linear throttle -> rpm mapping)
+            input_(i) = params_.min_rpm + (params_.max_rpm - params_.min_rpm) * std::sqrt(throttleToThrust(val, params_.thrust_model_factor));
         }
     }
 

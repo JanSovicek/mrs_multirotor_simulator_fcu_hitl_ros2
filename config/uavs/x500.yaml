@@ -33,4 +33,11 @@ x500:
 
     rpm:
       min: 0.0  # [revolutions/minute]
-      max: 7408.0 # [revolutions/minute]
+      # Thrust to weight ~3.3 (hover at 30 % of the maximum thrust) like the real drone (flight logs 2026-12):
+      # max = sqrt(mass*g / (n_motors*force_constant*0.30)), was 7408 (TWR ~4.4, hover thrust ~0.23)
+      max: 6457.0 # [revolutions/minute]
+
+    # Motor thrust curve, same model as the FCU parameter thr_mdl_fac (PX4 THR_MDL_FAC):
+    # relative thrust T = (1-f)*throttle + f*throttle^2, rpm = min + (max-min)*sqrt(T)
+    # 1.0 = quadratic (thrust ~ throttle^2), 0.0 = linear; real drone fitted ~0.5 (flight logs 2026-12)
+    thrust_model_factor: 0.5

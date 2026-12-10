@@ -85,6 +85,12 @@ UavSystemRos::UavSystemRos(const UavSystemRos_CommonHandlers_t common_handlers)
   param_loader.loadParam(type + "/propulsion/moment_constant", model_params_.km);
   param_loader.loadParam(type + "/propulsion/rpm/min", model_params_.min_rpm);
   param_loader.loadParam(type + "/propulsion/rpm/max", model_params_.max_rpm);
+  // Motor thrust curve factor (FCU thr_mdl_fac), optional - 1.0 keeps the quadratic thrust ~ throttle^2 of the original model
+  param_loader.loadParam(type + "/propulsion/thrust_model_factor", model_params_.thrust_model_factor, 1.0);
+  if (!(model_params_.thrust_model_factor >= 0.0 && model_params_.thrust_model_factor <= 1.0)) {
+    RCLCPP_ERROR(node_->get_logger(), "[%s] propulsion/thrust_model_factor %.3f outside [0, 1], clamped by the motor model", _uav_name_.c_str(),
+                 model_params_.thrust_model_factor);
+  }
 
   // | --------------------- spawn location --------------------- |
 
