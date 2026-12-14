@@ -30,5 +30,5 @@ plugin:
     orientation:          true
     velocity:             true
     angular_velocity:     true
-    odometry:             false
+    odometry:             true
     ground_truth:         false

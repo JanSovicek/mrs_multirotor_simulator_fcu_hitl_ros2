@@ -20,6 +20,11 @@ windows:
       layout: tiled
       panes:
         - ros2 launch mrs_multirotor_simulator multirotor_simulator.launch.py custom_config:=./custom_configs/simulator.yaml
+  - static_tf:
+      layout: tiled
+      panes:
+        # simulator_origin -> $UAV_NAME/hw_api_world, offset = spawn pose from the simulator config (see ./static_tf.py -h)
+        - ./static_tf.py --config ./custom_configs/simulator.yaml --axes x,y,z,yaw
   - hitl:
       layout: tiled
       panes:
