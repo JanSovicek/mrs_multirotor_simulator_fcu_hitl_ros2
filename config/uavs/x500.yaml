@@ -4,7 +4,7 @@ x500:
   mass: 2.0                  # [kg]
   arm_length: 0.25           # [m]
   body_height: 0.1           # [m]
-  motor_time_constant: 0.03  # [s]
+  motor_time_constant: 0.06  # [s] real X500 motor/prop lag ~60-80 ms (fitted from flight logs 2026-12), was 0.03
   air_resistance_coeff: 0.30 # [-]
 
   propulsion:
