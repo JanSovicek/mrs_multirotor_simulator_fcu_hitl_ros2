@@ -1407,8 +1407,6 @@ namespace mrs_uav_fcu_api
 
             if (_capabilities_.produces_odometry)
             {
-                RCLCPP_ERROR_ONCE(node_->get_logger(),"[ODOMETRY] not yet implemented");
-
                 odom.child_frame_id  = _uav_name_ + "/" + _body_frame_name_;
 
                 odom.header.stamp    = ser_->FcuToRos(msg.timestamp);

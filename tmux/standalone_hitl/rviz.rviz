@@ -145,6 +145,30 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /uav1/hw_api/odometry
       Value: false
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: false
+      Name: Markers sim (ground truth)
+      Namespaces:
+        {}
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /uav1/rviz/odom_sim
+      Value: false
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: false
+      Name: Markers FCU (estimate)
+      Namespaces:
+        {}
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /uav1/rviz/odom_fcu
+      Value: false
     - Class: rviz_default_plugins/TF
       Enabled: true
       Filter (blacklist): ""
