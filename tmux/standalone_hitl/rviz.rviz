@@ -6,7 +6,7 @@ Panels:
       Expanded:
         - /Global Options1
         - /Status1
-        - /Odometry1/Shape1
+        - /Odometry sim (ground truth)1/Shape1
         - /TF1/Tree1
       Splitter Ratio: 0.5
     Tree Height: 1246
@@ -67,7 +67,7 @@ Visualization Manager:
       Plane Cell Count: 10
       Reference Frame: <Fixed Frame>
       Value: true
-    - Angle Tolerance: 0.10000000149011612
+    - Angle Tolerance: 0.001
       Class: rviz_default_plugins/Odometry
       Covariance:
         Orientation:
@@ -86,8 +86,8 @@ Visualization Manager:
         Value: true
       Enabled: true
       Keep: 1
-      Name: Odometry
-      Position Tolerance: 0.10000000149011612
+      Name: Odometry sim (ground truth)
+      Position Tolerance: 0.001
       Shape:
         Alpha: 1
         Axes Length: 1
@@ -106,6 +106,45 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /multirotor_simulator/uav1/odom
       Value: true
+    - Angle Tolerance: 0.001
+      Class: rviz_default_plugins/Odometry
+      Covariance:
+        Orientation:
+          Alpha: 0.5
+          Color: 255; 255; 127
+          Color Style: Unique
+          Frame: Local
+          Offset: 1
+          Scale: 1
+          Value: true
+        Position:
+          Alpha: 0.30000001192092896
+          Color: 204; 51; 204
+          Scale: 1
+          Value: true
+        Value: true
+      Enabled: false
+      Keep: 1
+      Name: Odometry FCU (estimate)
+      Position Tolerance: 0.001
+      Shape:
+        Alpha: 1
+        Axes Length: 1
+        Axes Radius: 0.10000000149011612
+        Color: 255; 25; 0
+        Head Length: 0.30000001192092896
+        Head Radius: 0.10000000149011612
+        Shaft Length: 1
+        Shaft Radius: 0.05000000074505806
+        Value: Axes
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /uav1/hw_api/odometry
+      Value: false
     - Class: rviz_default_plugins/TF
       Enabled: true
       Filter (blacklist): ""
