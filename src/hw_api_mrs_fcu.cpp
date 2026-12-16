@@ -79,7 +79,7 @@
 
 /* defines //{ */
 
-#define GRAV_CONST 9.81665
+#define GRAV_CONST 9.80665 // standard gravity g0 - IMU reports in g0 units, the FCU converts back with physics::gravAcceleration
 #define PWM_MIDDLE 0
 #define PWM_MIN -10000
 #define PWM_MAX 10000

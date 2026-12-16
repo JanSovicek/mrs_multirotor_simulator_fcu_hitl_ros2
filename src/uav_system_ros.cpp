@@ -3,6 +3,8 @@
 #include "geometry_msgs/msg/vector3_stamped.hpp"
 #include <uav_system_ros.h>
 #include <math.h>
+#include <algorithm>
+#include <cmath>
 
 namespace mrs_multirotor_simulator
 {
@@ -188,28 +190,16 @@ UavSystemRos::UavSystemRos(const UavSystemRos_CommonHandlers_t common_handlers)
   double bias = 0;
   double stddev = 0;
 
-  // accel xy noise
+  // IMU biases - constant, added after the vibration noise shaping (the noise level itself is set in imu_vibration_noise below)
   param_loader.loadParam("accel_xy_bias", bias);
-  param_loader.loadParam("accel_xy_stddev", stddev);
-  accel_xy_gen_ = std::normal_distribution<double>(bias, stddev);
-
-  bias = 0;
-  stddev = 0;
-
-  // accel z noise
+  accel_bias_ = {bias, bias, 0.0};
   param_loader.loadParam("accel_z_bias", bias);
-  param_loader.loadParam("accel_z_stddev", stddev);
-  accel_z_gen_ = std::normal_distribution<double>(bias, stddev);
+  accel_bias_[2] = bias;
 
-  // gyro xy
   param_loader.loadParam("gyro_xy_bias", bias);
-  param_loader.loadParam("gyro_xy_stddev", stddev);
-  gyro_xy_gen_ = std::normal_distribution<double>(bias, stddev);
-
-  // gyro z
+  gyro_bias_ = {bias, bias, 0.0};
   param_loader.loadParam("gyro_z_bias", bias);
-  param_loader.loadParam("gyro_z_stddev", stddev);
-  gyro_z_gen_ = std::normal_distribution<double>(bias, stddev);
+  gyro_bias_[2] = bias;
 
   // altitude
   param_loader.loadParam("altitude_bias", bias);
@@ -245,26 +235,6 @@ UavSystemRos::UavSystemRos(const UavSystemRos_CommonHandlers_t common_handlers)
   std::vector<double> b_coeffs;
   std::vector<double> a_coeffs;
   a_coeffs.push_back(1);
-
-  // accel
-  const std::string base_accel = "B_accel";
-
-  for (int i = 0; i < 3; i++)
-  {
-      std::string param = base_accel + std::to_string(i);
-      param_loader.loadParam(param, b_coeffs);
-      accel_noiseShapers_.push_back(mrs_lib::IirFilter(a_coeffs, b_coeffs));
-  }
-
-  // gyro
-  const std::string base_gyro = "B_gyro";
-
-  for (int i = 0; i < 3; i++)
-  {
-      std::string param = base_gyro + std::to_string(i);
-      param_loader.loadParam(param, b_coeffs);
-      gyro_noiseShapers_.push_back(mrs_lib::IirFilter(a_coeffs, b_coeffs));
-  }
 
   // altitude
   param_loader.loadParam("B_altitude", b_coeffs);
@@ -312,6 +282,65 @@ UavSystemRos::UavSystemRos(const UavSystemRos_CommonHandlers_t common_handlers)
 
   param_loader.loadParam("range_rate", frequency);
   range_delay_ = (1.0 / frequency);
+
+  // | ------------- IMU vibration noise (motor command dependent) ------------- |
+  {
+    double vibration_hp_cutoff_hz = 60.0;
+    param_loader.loadParam("imu_vibration_noise/highpass_cutoff", vibration_hp_cutoff_hz);
+
+    std::vector<double> gyro_off, gyro_per_throttle, accel_off, accel_per_throttle;
+    param_loader.loadParam("imu_vibration_noise/gyro/off", gyro_off);
+    param_loader.loadParam("imu_vibration_noise/gyro/per_throttle", gyro_per_throttle);
+    param_loader.loadParam("imu_vibration_noise/accel/off", accel_off);
+    param_loader.loadParam("imu_vibration_noise/accel/per_throttle", accel_per_throttle);
+
+    /*3 finite non-negative values per vector, otherwise the noise of that vector stays 0*/
+    auto to_axes = [this](const std::vector<double>& in, const char* name, std::array<double, 3>& out) {
+      out = {0.0, 0.0, 0.0};
+      if (3 != in.size() || !std::all_of(in.begin(), in.end(), [](const double v) { return std::isfinite(v) && (v >= 0.0); })) {
+        RCLCPP_ERROR(node_->get_logger(), "[%s]: imu_vibration_noise/%s needs 3 finite values >= 0, noise disabled for it", _uav_name_.c_str(), name);
+        return;
+      }
+      std::copy(in.begin(), in.end(), out.begin());
+    };
+    to_axes(gyro_off, "gyro/off", gyro_vibration_off_);
+    to_axes(gyro_per_throttle, "gyro/per_throttle", gyro_vibration_per_throttle_);
+    to_axes(accel_off, "accel/off", accel_vibration_off_);
+    to_axes(accel_per_throttle, "accel/per_throttle", accel_vibration_per_throttle_);
+
+    /*The noise is generated in publishIMU, i.e. every simulation step, but only when at least imu_delay_ elapsed since the last sample:
+      the effective IMU rate is the simulation rate divided by a whole number of steps (500 Hz in HITL)*/
+    double simulation_rate = 0.0;
+    param_loader.loadParam("simulation_rate", simulation_rate);
+    double imu_sample_rate = 0.0;
+    if (simulation_rate > 0.0 && std::isfinite(imu_delay_) && imu_delay_ > 0.0) {
+      const double steps_per_sample = std::max(1.0, std::ceil((imu_delay_ * simulation_rate) - 1e-6));
+      imu_sample_rate               = simulation_rate / steps_per_sample;
+    }
+
+    const bool hp_ok = gyro_vibration_hp_.configure(vibration_hp_cutoff_hz, imu_sample_rate) &&
+                       accel_vibration_hp_.configure(vibration_hp_cutoff_hz, imu_sample_rate);
+    if (!hp_ok) {
+      /*configure() leaves the filter as pass-through: the noise stays white with the configured rms*/
+      gyro_vibration_hp_.configure(-1.0, 1.0);
+      accel_vibration_hp_.configure(-1.0, 1.0);
+      RCLCPP_ERROR(node_->get_logger(), "[%s]: imu_vibration_noise/highpass_cutoff %.1f Hz invalid for IMU rate %.1f Hz, using white noise",
+                   _uav_name_.c_str(), vibration_hp_cutoff_hz, imu_sample_rate);
+    }
+
+    const double gyro_gain  = gyro_vibration_hp_.whiteNoiseRmsGain();
+    const double accel_gain = accel_vibration_hp_.whiteNoiseRmsGain();
+    gyro_vibration_hp_norm_  = (gyro_gain > 1e-9) ? (1.0 / gyro_gain) : 0.0;
+    accel_vibration_hp_norm_ = (accel_gain > 1e-9) ? (1.0 / accel_gain) : 0.0;
+
+    RCLCPP_INFO(node_->get_logger(),
+                "[%s]: IMU vibration noise: high-pass %.1f Hz @ %.1f Hz, gyro rms off [%.4f %.4f %.4f] + u*[%.3f %.3f %.3f] rad/s, accel rms off [%.4f %.4f "
+                "%.4f] + u*[%.2f %.2f %.2f] m/s^2",
+                _uav_name_.c_str(), vibration_hp_cutoff_hz, imu_sample_rate, gyro_vibration_off_[0], gyro_vibration_off_[1], gyro_vibration_off_[2],
+                gyro_vibration_per_throttle_[0], gyro_vibration_per_throttle_[1], gyro_vibration_per_throttle_[2], accel_vibration_off_[0],
+                accel_vibration_off_[1], accel_vibration_off_[2], accel_vibration_per_throttle_[0], accel_vibration_per_throttle_[1],
+                accel_vibration_per_throttle_[2]);
+  }
 
   if (!param_loader.loadedSuccessfully())
   {
@@ -745,22 +774,66 @@ void UavSystemRos::publishIMU(const MultirotorModel::State &state, const double 
 
   // add the noise
   if (time_stamp - imu_last_stamp_ >= imu_delay_)
-  {      
-      imu.angular_velocity.x += gyro_noiseShapers_.at(0).iterate(gyro_xy_gen_(gen));
-      imu.angular_velocity.y += gyro_noiseShapers_.at(1).iterate(gyro_xy_gen_(gen));
-      imu.angular_velocity.z += gyro_noiseShapers_.at(2).iterate(gyro_z_gen_(gen));
+  {
+      /*Vibration noise: unit white noise shaped by the high-pass (normalised back to unit rms), scaled by the motor command dependent rms.
+        Scaling after the filter -> the level follows the motors immediately, the filter state is independent of the level*/
+      const double u = meanMotorCommand(state);
 
-      double hp_noise_x, hp_noise_y, hp_noise_z;
-      accel_highPassFilter_.update3D(accel_xy_gen_(gen), accel_xy_gen_(gen), accel_z_gen_(gen), hp_noise_x, hp_noise_y, hp_noise_z);
+      std::array<double, 3> gyro_noise{};
+      std::array<double, 3> accel_noise{};
+      gyro_vibration_hp_.update3D(unit_noise_gen_(gen), unit_noise_gen_(gen), unit_noise_gen_(gen), gyro_noise[0], gyro_noise[1], gyro_noise[2]);
+      accel_vibration_hp_.update3D(unit_noise_gen_(gen), unit_noise_gen_(gen), unit_noise_gen_(gen), accel_noise[0], accel_noise[1], accel_noise[2]);
 
-      imu.linear_acceleration.x += accel_noiseShapers_.at(0).iterate(hp_noise_x);
-      imu.linear_acceleration.y += accel_noiseShapers_.at(1).iterate(hp_noise_y);
-      imu.linear_acceleration.z += accel_noiseShapers_.at(2).iterate(hp_noise_z);
+      for (size_t i = 0; i < 3; i++) {
+        gyro_noise[i]  = gyro_bias_[i] + ((gyro_vibration_off_[i] + (gyro_vibration_per_throttle_[i] * u)) * gyro_vibration_hp_norm_ * gyro_noise[i]);
+        accel_noise[i] = accel_bias_[i] + ((accel_vibration_off_[i] + (accel_vibration_per_throttle_[i] * u)) * accel_vibration_hp_norm_ * accel_noise[i]);
+      }
+
+      imu.angular_velocity.x += gyro_noise[0];
+      imu.angular_velocity.y += gyro_noise[1];
+      imu.angular_velocity.z += gyro_noise[2];
+
+      imu.linear_acceleration.x += accel_noise[0];
+      imu.linear_acceleration.y += accel_noise[1];
+      imu.linear_acceleration.z += accel_noise[2];
 
       imu_last_stamp_ = time_stamp;
 
       ph_imu_noise_->publish(imu);
   }
+}
+
+//}
+
+/* meanMotorCommand() //{ */
+
+double UavSystemRos::meanMotorCommand(const MultirotorModel::State &state) const {
+
+  /*Motor model: rpm = min_rpm + (max_rpm - min_rpm) * sqrt(throttleToThrust(u)), stopped motors are commanded to min_rpm.
+    Inverting it from the simulated rpm (first order lag behind the command) gives u in [0, 1] including the spin up/down dynamics*/
+  const double rpm_span = model_params_.max_rpm - model_params_.min_rpm;
+
+  if (!(rpm_span > 0.0) || !std::isfinite(rpm_span) || 0 == state.motor_rpm.size()) {
+    return 0.0;
+  }
+
+  double sum = 0.0;
+  int    n   = 0;
+
+  for (Eigen::Index i = 0; i < state.motor_rpm.size(); i++) {
+
+    const double rpm = state.motor_rpm(i);
+
+    if (!std::isfinite(rpm)) {
+      continue;
+    }
+
+    const double rpm_rel = std::clamp((rpm - model_params_.min_rpm) / rpm_span, 0.0, 1.0);
+    sum += MultirotorModel::thrustToThrottle(rpm_rel * rpm_rel, model_params_.thrust_model_factor);
+    n++;
+  }
+
+  return (n > 0) ? std::clamp(sum / n, 0.0, 1.0) : 0.0;
 }
 
 //}

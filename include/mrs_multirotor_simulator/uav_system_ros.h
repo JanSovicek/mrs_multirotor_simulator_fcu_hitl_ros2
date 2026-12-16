@@ -33,6 +33,7 @@
 #include <mrs_msgs/msg/hw_api_position_cmd.hpp>
 #include <mrs_msgs/msg/tracker_command.hpp>
 
+#include <array>
 #include <random>
 #include <mrs_lib/iir_filter.h>
 #include "high_pass_filter.hpp"
@@ -178,10 +179,6 @@ private:
 
   // | ------------------------- noise parameters ------------------------- |
     std::mt19937 gen;
-    std::normal_distribution<double> accel_xy_gen_;
-    std::normal_distribution<double> accel_z_gen_;
-    std::normal_distribution<double> gyro_xy_gen_;
-    std::normal_distribution<double> gyro_z_gen_;
     std::normal_distribution<double> mag_gen_;
     std::normal_distribution<double> altitude_gen_;
     std::normal_distribution<double> position_gen_;
@@ -189,13 +186,28 @@ private:
     std::normal_distribution<double> velocity_z_gen_; 
     std::normal_distribution<double> range_gen_;
 
-    std::vector<mrs_lib::IirFilter> accel_noiseShapers_;
-    std::vector<mrs_lib::IirFilter> gyro_noiseShapers_;
     std::vector<mrs_lib::IirFilter> mag_noiseShapers_;
     mrs_lib::IirFilter altitude_noiseShaper_;
     mrs_lib::IirFilter range_noiseShaper_;
     std::vector<mrs_lib::IirFilter> position_noiseShapers_;
-    filters::HighPassFilter accel_highPassFilter_;
+
+    // | ------------- IMU vibration noise (motor command dependent) ------------- |
+    /*Unit white noise -> 2nd order Butterworth high-pass -> scaled to sigma(u) = off + per_throttle * u per axis,
+      u = mean motor command [0, 1] recovered from the simulated motor rpm (0 = motors stopped). Bias is added after the shaping*/
+    std::normal_distribution<double> unit_noise_gen_{0.0, 1.0};
+    filters::HighPassFilter gyro_vibration_hp_;
+    filters::HighPassFilter accel_vibration_hp_;
+    double gyro_vibration_hp_norm_  = 1.0; /*1 / white noise rms gain of the high-pass -> unit rms shaped noise*/
+    double accel_vibration_hp_norm_ = 1.0;
+    std::array<double, 3> gyro_vibration_off_{};          /*[rad/s] rms with motors stopped (sensor noise floor)*/
+    std::array<double, 3> gyro_vibration_per_throttle_{}; /*[rad/s] rms increase per unit motor command*/
+    std::array<double, 3> gyro_bias_{};                   /*[rad/s]*/
+    std::array<double, 3> accel_vibration_off_{};          /*[m/s^2]*/
+    std::array<double, 3> accel_vibration_per_throttle_{}; /*[m/s^2]*/
+    std::array<double, 3> accel_bias_{};                   /*[m/s^2]*/
+
+    /*Mean motor command [0, 1] of the simulated motors, inverse of the throttle -> rpm mapping of the motor model*/
+    double meanMotorCommand(const MultirotorModel::State& state) const;
 
 
     double imu_delay_;
